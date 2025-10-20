@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Xpress LP/MIP Solver</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+        .card {
+            background-color: white;
+            border-radius: 0.75rem;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+            padding: 1.5rem;
+        }
+        .input-field {
+            width: 100%;
+            padding: 0.5rem;
+            border: 1px solid #d1d5db;
+            border-radius: 0.375rem;
+            text-align: center;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+        .input-field:focus {
+            outline: none;
+            border-color: #2563eb;
+            box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.2);
+        }
+        .btn {
+            padding: 0.6rem 1.5rem;
+            border-radius: 0.375rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background-color 0.2s, transform 0.1s;
+            text-align: center;
+        }
+        .btn:active {
+            transform: scale(0.98);
+        }
+        .btn-primary { background-color: #2563eb; color: white; }
+        .btn-primary:hover { background-color: #1d4ed8; }
+        .btn-secondary { background-color: #6b7280; color: white; }
+        .btn-secondary:hover { background-color: #4b5563; }
+        .btn-success { background-color: #16a34a; color: white; }
+        .btn-success:hover { background-color: #15803d; }
+        #loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #2563eb;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .table-cell { padding: 0.75rem; text-align: center; border-bottom: 1px solid #e5e7eb; }
+        .table-header { background-color: #f9fafb; font-weight: 600; color: #374151; }
+    </style>
+</head>
+<body class="antialiased text-gray-800">
+
+    <div class="container mx-auto p-4 md:p-8 max-w-7xl">
+        <!-- Header -->
+        <header class="text-center mb-8">
+            <h1 class="text-4xl font-bold text-gray-900">Operations Research Solver</h1>
+            <p class="text-lg text-gray-600 mt-2">Powered by Python, Flask, and the FICO Xpress Optimization Suite</p>
+        </header>
+
+        <!-- Main Content Grid -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
+            
+            <!-- Input Card -->
+            <div class="card space-y-6">
+                <h2 class="text-2xl font-semibold border-b pb-3">1. Define Your Problem</h2>
+                
+                <!-- Problem Size & Examples -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Load Example</label>
+                        <select id="exampleSelector" class="input-field w-full">
+                            <option value="none">-- Select an Example --</option>
+                            <option value="bigM">Pottery (Big M Example)</option>
+                            <option value="simpleLP">Simple LP</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="numVars" class="block text-sm font-medium text-gray-700 mb-1">Number of Variables</label>
+                        <input type="number" id="numVars" class="input-field" value="2" min="1">
+                    </div>
+                     <div>
+                        <label for="numConstraints" class="block text-sm font-medium text-gray-700 mb-1">Number of Constraints</label>
+                        <input type="number" id="numConstraints" class="input-field" value="2" min="1">
+                    </div>
+                    <button id="setupBtn" class="btn btn-secondary self-end">Set Up Grid</button>
+                </div>
+                
+                <!-- Big M Method Guidance -->
+                <div id="bigMInfo" class="p-3 bg-blue-50 border-l-4 border-blue-400 text-blue-700 hidden">
+                    <h4 class="font-bold">Big M Formulation Guide</h4>
+                    <p class="text-sm mt-1">
+                        To model "either-or" constraints, use a binary variable (y) and a large number (M). Convert logical constraints into standard linear inequalities that the MIP solver can understand.
+                    </p>
+                </div>
+
+                <!-- Dynamic Problem Definition Area -->
+                <div id="problemDefinition" class="space-y-6 hidden">
+                    <!-- Objective Function -->
+                    <div>
+                        <h3 class="text-lg font-semibold mb-2">Objective Function</h3>
+                        <div class="flex items-center gap-4 flex-wrap">
+                            <select id="objectiveType" class="input-field w-auto">
+                                <option value="maximize">Maximize</option>
+                                <option value="minimize">Minimize</option>
+                            </select>
+                            <div id="objectiveCoeffs" class="flex items-center gap-2 flex-wrap"></div>
+                        </div>
+                         <h3 class="text-lg font-semibold mt-4 mb-2">Variable Types</h3>
+                         <div id="variableTypes" class="flex items-center gap-2 flex-wrap"></div>
+                    </div>
+
+                    <!-- Constraints -->
+                    <div>
+                        <h3 class="text-lg font-semibold mb-2">Constraints</h3>
+                        <div id="constraints" class="space-y-3"></div>
+                    </div>
+                </div>
+
+                <!-- Action Buttons -->
+                <div class="flex gap-4 pt-4 border-t">
+                    <button id="solveBtn" class="btn btn-primary flex-1">Solve Problem</button>
+                    <button id="resetBtn" class="btn btn-secondary flex-1">Reset</button>
+                </div>
+            </div>
+
+            <!-- Results Card -->
+            <div id="resultsCard" class="card space-y-6 hidden">
+                 <h2 class="text-2xl font-semibold border-b pb-3">2. Solution & Analysis</h2>
+                 
+                 <div id="loaderContainer" class="flex justify-center items-center py-8 hidden"><div id="loader"></div></div>
+
+                 <div id="resultsContent" class="space-y-6">
+                     <div>
+                         <h3 class="text-lg font-semibold mb-2">Solver Status</h3>
+                         <div id="statusResult" class="text-xl font-bold p-3 rounded-lg text-center"></div>
+                     </div>
+                     
+                     <div id="objValueContainer" class="hidden">
+                         <h3 class="text-lg font-semibold mb-2">Optimal Objective Value</h3>
+                         <p id="objValueResult" class="text-2xl font-bold text-blue-600 bg-blue-50 p-3 rounded-lg text-center"></p>
+                     </div>
+
+                     <div id="solutionContainer" class="hidden">
+                         <h3 class="text-lg font-semibold mb-2">Decision Variables</h3>
+                         <div class="overflow-x-auto rounded-lg border">
+                             <table class="w-full text-sm"><thead id="solutionHead" class="table-header"></thead><tbody id="solutionBody"></tbody></table>
+                         </div>
+                     </div>
+
+                     <div id="constraintAnalysisContainer" class="hidden">
+                         <h3 class="text-lg font-semibold mb-2">Constraint Analysis</h3>
+                         <div class="overflow-x-auto rounded-lg border">
+                             <table class="w-full text-sm">
+                                 <thead class="table-header">
+                                     <!-- This header is now dynamically generated in JS -->
+                                 </thead>
+                                 <tbody id="constraintAnalysisBody"></tbody>
+                             </table>
+                         </div>
+                     </div>
+                     
+                      <div id="sensitivityContainer" class="hidden">
+                         <h3 class="text-lg font-semibold mb-2">Sensitivity Analysis (LP Only)</h3>
+                         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div>
+                                <h4 class="font-medium mb-1">Objective Coefficient Ranges</h4>
+                                <div class="overflow-x-auto rounded-lg border">
+                                    <table class="w-full text-sm"><thead class="table-header"><tr><th class="table-cell">Variable</th><th class="table-cell">Current</th><th class="table-cell">Lower Bound</th><th class="table-cell">Upper Bound</th></tr></thead><tbody id="objRangesBody"></tbody></table>
+                                </div>
+                            </div>
+                             <div>
+                                <h4 class="font-medium mb-1">RHS Ranges</h4>
+                                <div class="overflow-x-auto rounded-lg border">
+                                    <table class="w-full text-sm"><thead class="table-header"><tr><th class="table-cell">Constraint</th><th class="table-cell">Current</th><th class="table-cell">Lower Bound</th><th class="table-cell">Upper Bound</th></tr></thead><tbody id="rhsRangesBody"></tbody></table>
+                                </div>
+                            </div>
+                         </div>
+                     </div>
+                 </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // DOM Elements
+        const numVarsEl = document.getElementById('numVars');
+        const numConstraintsEl = document.getElementById('numConstraints');
+        const setupBtn = document.getElementById('setupBtn');
+        const solveBtn = document.getElementById('solveBtn');
+        const resetBtn = document.getElementById('resetBtn');
+        const problemDefEl = document.getElementById('problemDefinition');
+        const objectiveCoeffsEl = document.getElementById('objectiveCoeffs');
+        const variableTypesEl = document.getElementById('variableTypes');
+        const constraintsEl = document.getElementById('constraints');
+        const resultsCardEl = document.getElementById('resultsCard');
+        const loaderContainerEl = document.getElementById('loaderContainer');
+        const resultsContentEl = document.getElementById('resultsContent');
+        const statusResultEl = document.getElementById('statusResult');
+        const objValueContainerEl = document.getElementById('objValueContainer');
+        const objValueResultEl = document.getElementById('objValueResult');
+        const solutionContainerEl = document.getElementById('solutionContainer');
+        const solutionHeadEl = document.getElementById('solutionHead');
+        const solutionBodyEl = document.getElementById('solutionBody');
+        const constraintAnalysisContainerEl = document.getElementById('constraintAnalysisContainer');
+        const constraintAnalysisBodyEl = document.getElementById('constraintAnalysisBody');
+        const sensitivityContainerEl = document.getElementById('sensitivityContainer');
+        const objRangesBodyEl = document.getElementById('objRangesBody');
+        const rhsRangesBodyEl = document.getElementById('rhsRangesBody');
+        const exampleSelector = document.getElementById('exampleSelector');
+        const bigMInfoEl = document.getElementById('bigMInfo');
+
+        const API_URL = 'http://localhost:5000/solve';
+
+        const examples = {
+            bigM: {
+                numVars: 3, numConstraints: 2, isMax: true,
+                objCoefs: [45, 50, 0],
+                varTypes: ['integer', 'integer', 'binary'],
+                constraints: [
+                    { coefs: [1, 1, -1000000], type: '<=', rhs: 40 },
+                    { coefs: [1, 1.05, 1000000], type: '<=', rhs: 1000050 }
+                ]
+            },
+            simpleLP: {
+                numVars: 2, numConstraints: 2, isMax: true,
+                objCoefs: [5, 4],
+                varTypes: ['continuous', 'continuous'],
+                constraints: [
+                    { coefs: [6, 4], type: '<=', rhs: 24 },
+                    { coefs: [1, 2], type: '<=', rhs: 6 }
+                ]
+            }
+        };
+
+        // Event Listeners
+        setupBtn.addEventListener('click', () => setupProblemGrid());
+        solveBtn.addEventListener('click', solveProblem);
+        resetBtn.addEventListener('click', resetForm);
+        exampleSelector.addEventListener('change', loadExample);
+        document.addEventListener('DOMContentLoaded', () => setupProblemGrid());
+
+        function getInput(id, value = 0) {
+            return `<input type="number" id="${id}" class="input-field w-20" value="${value}">`;
+        }
+        
+        function getVarTypeSelect(id, type = 'continuous') {
+             const options = ['continuous', 'integer', 'binary'];
+             let optionsHTML = '';
+             options.forEach(opt => {
+                optionsHTML += `<option value="${opt}" ${type === opt ? 'selected' : ''}>${opt.charAt(0).toUpperCase() + opt.slice(1)}</option>`;
+             });
+             return `<select id="${id}" class="input-field text-sm p-1 w-28">${optionsHTML}</select>`;
+        }
+        
+        function getConstTypeSelect(id, type = '<=') {
+             const options = {'<=': '&le;', '>=': '&ge;', '=': '='};
+             let optionsHTML = '';
+             for(const [val, display] of Object.entries(options)) {
+                optionsHTML += `<option value="${val}" ${type === val ? 'selected' : ''}>${display}</option>`;
+             }
+             return `<select id="${id}" class="input-field w-20">${optionsHTML}</select>`;
+        }
+        
+        function setupProblemGrid(data = null) {
+            const numVars = data ? data.numVars : parseInt(numVarsEl.value);
+            const numConstraints = data ? data.numConstraints : parseInt(numConstraintsEl.value);
+
+            if (isNaN(numVars) || isNaN(numConstraints) || numVars <= 0 || numConstraints <= 0) {
+                alert('Please enter valid, positive numbers for variables and constraints.');
+                return;
+            }
+            
+            numVarsEl.value = numVars;
+            numConstraintsEl.value = numConstraints;
+
+            // Objective Function
+            let objHTML = 'Z = ';
+            for (let i = 0; i < numVars; i++) {
+                const val = data ? data.objCoefs[i] : 0;
+                objHTML += `<div class="flex items-center gap-1">${getInput(`obj_c${i}`, val)} <label class="font-medium">x<sub>${i+1}</sub></label> ${i < numVars - 1 ? '<span class="font-medium">+</span>' : ''}</div>`;
+            }
+            objectiveCoeffsEl.innerHTML = objHTML;
+
+            // Variable Types
+            let varTypesHTML = '';
+             for (let i = 0; i < numVars; i++) {
+                const type = data ? data.varTypes[i] : 'continuous';
+                varTypesHTML += `<div class="flex flex-col items-center"><label class="font-medium text-sm">x<sub>${i+1}</sub></label>${getVarTypeSelect(`var_type_${i}`, type)}</div>`;
+            }
+            variableTypesEl.innerHTML = varTypesHTML;
+
+            // Constraints
+            let constraintsHTML = '';
+            for (let i = 0; i < numConstraints; i++) {
+                let constraintRow = `<div class="flex items-center gap-2 flex-wrap">`;
+                for (let j = 0; j < numVars; j++) {
+                    const val = data ? data.constraints[i].coefs[j] : 0;
+                    constraintRow += `<div class="flex items-center gap-1">${getInput(`const_${i}_c${j}`, val)} <label class="font-medium">x<sub>${j+1}</sub></label> ${j < numVars - 1 ? '<span class="font-medium">+</span>' : ''}</div>`;
+                }
+                const type = data ? data.constraints[i].type : '<=';
+                const rhs = data ? data.constraints[i].rhs : 0;
+                constraintRow += `${getConstTypeSelect(`const_${i}_type`, type)} ${getInput(`const_${i}_rhs`, rhs)}</div>`;
+                constraintsHTML += constraintRow;
+            }
+            constraintsEl.innerHTML = constraintsHTML;
+            problemDefEl.classList.remove('hidden');
+            
+            // Show Big M info if any variable is not continuous
+            const isMIP = data ? data.varTypes.some(t => t !== 'continuous') : false;
+            bigMInfoEl.classList.toggle('hidden', !isMIP);
+
+            // Add change listener to variable types to show/hide Big M info
+            for (let i = 0; i < numVars; i++) {
+                 document.getElementById(`var_type_${i}`).addEventListener('change', checkMIP);
+            }
+        }
+        
+        function checkMIP() {
+            const numVars = parseInt(numVarsEl.value);
+            const isMIP = Array.from({length: numVars}, (_, i) => document.getElementById(`var_type_${i}`).value).some(t => t !== 'continuous');
+            bigMInfoEl.classList.toggle('hidden', !isMIP);
+        }
+
+        function loadExample() {
+            const selected = exampleSelector.value;
+            if (selected in examples) {
+                setupProblemGrid(examples[selected]);
+            }
+        }
+
+        async function solveProblem() {
+            const numVars = parseInt(numVarsEl.value);
+            const numConstraints = parseInt(numConstraintsEl.value);
+
+            let problemData = {};
+            try {
+                problemData.numVars = numVars;
+                problemData.numConstraints = numConstraints;
+                problemData.isMax = document.getElementById('objectiveType').value === 'maximize';
+                problemData.objCoefs = Array.from({ length: numVars }, (_, i) => parseFloat(document.getElementById(`obj_c${i}`).value));
+                problemData.varTypes = Array.from({ length: numVars }, (_, i) => document.getElementById(`var_type_${i}`).value);
+                problemData.problemType = problemData.varTypes.some(type => type !== 'continuous') ? 'mip' : 'lp';
+                problemData.constraints = Array.from({ length: numConstraints }, (_, i) => ({
+                    coefs: Array.from({ length: numVars }, (_, j) => parseFloat(document.getElementById(`const_${i}_c${j}`).value)),
+                    type: document.getElementById(`const_${i}_type`).value,
+                    rhs: parseFloat(document.getElementById(`const_${i}_rhs`).value)
+                }));
+                if (JSON.stringify(problemData).includes('null') || JSON.stringify(problemData).includes('NaN')) {
+                    throw new Error("One or more input fields are empty or invalid. Please enter numerical values everywhere.");
+                }
+            } catch(e) {
+                alert(`Error reading problem data: ${e.message}`);
+                return;
+            }
+
+            resultsCardEl.classList.remove('hidden');
+            loaderContainerEl.classList.remove('hidden');
+            resultsContentEl.classList.add('hidden');
+
+            try {
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(problemData)
+                });
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.message || `HTTP error! Status: ${response.status}`);
+                displayResults(result, problemData);
+            } catch (error) {
+                console.error('API Error:', error);
+                displayError(error.message);
+            } finally {
+                loaderContainerEl.classList.add('hidden');
+                resultsContentEl.classList.remove('hidden');
+            }
+        }
+        
+        function formatNumber(num) {
+            if (typeof num !== 'number') return num;
+            if (Math.abs(num) > 1e9) return num.toExponential(2);
+            if (Math.abs(num - Math.round(num)) < 1e-9) return Math.round(num);
+            return num.toFixed(4);
+        }
+
+        function displayError(message) {
+            [objValueContainerEl, solutionContainerEl, constraintAnalysisContainerEl, sensitivityContainerEl].forEach(el => el.classList.add('hidden'));
+            statusResultEl.textContent = 'Error';
+            statusResultEl.className = 'text-xl font-bold p-3 rounded-lg text-center bg-red-100 text-red-800';
+            objValueContainerEl.classList.remove('hidden');
+            objValueResultEl.innerHTML = `<span class="font-mono text-sm">${message}</span>`;
+        }
+
+        function displayResults(result, problemData) {
+            [objValueContainerEl, solutionContainerEl, constraintAnalysisContainerEl, sensitivityContainerEl].forEach(el => el.classList.add('hidden'));
+            
+            const status = result.status.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
+            statusResultEl.textContent = status;
+            
+            if (result.feasible) {
+                statusResultEl.className = 'text-xl font-bold p-3 rounded-lg text-center bg-green-100 text-green-800';
+                objValueContainerEl.classList.remove('hidden');
+                objValueResultEl.textContent = formatNumber(result.objValue);
+                
+                // Solution Table
+                solutionContainerEl.classList.remove('hidden');
+                const isLP = result.problemType === 'lp';
+                solutionHeadEl.innerHTML = `<tr><th class="table-cell">Variable</th><th class="table-cell">Value</th>${isLP ? '<th class="table-cell">Reduced Cost</th>' : ''}</tr>`;
+                solutionBodyEl.innerHTML = result.solution.map((val, i) => `
+                    <tr>
+                        <td class="table-cell font-medium">x<sub>${i+1}</sub></td>
+                        <td class="table-cell font-bold text-blue-600">${formatNumber(val)}</td>
+                        ${isLP ? `<td class="table-cell">${formatNumber(result.reducedCosts[i])}</td>` : ''}
+                    </tr>
+                `).join('');
+
+                // --- UPDATED CONSTRAINT ANALYSIS TABLE ---
+                constraintAnalysisContainerEl.classList.remove('hidden');
+                const constraintThead = document.querySelector('#constraintAnalysisContainer table thead');
+                constraintThead.innerHTML = `
+                    <tr>
+                        <th class="table-cell">Constraint</th>
+                        <th class="table-cell">LHS Value</th>
+                        <th class="table-cell">Type</th>
+                        <th class="table-cell">RHS Value</th>
+                        <th class="table-cell">Status</th>
+                        <th class="table-cell">Value</th>
+                        <th class="table-cell">Dual Price</th>
+                    </tr>`;
+                
+                constraintAnalysisBodyEl.innerHTML = result.constraintAnalysis.map((analysis, i) => {
+                    const statusColor = analysis.type === 'Binding' ? 'text-gray-500' 
+                                      : analysis.type === 'Slack' ? 'text-orange-600' 
+                                      : 'text-purple-600';
+                    return `
+                        <tr>
+                            <td class="table-cell font-medium">Constraint ${i+1}</td>
+                            <td class="table-cell">${formatNumber(result.lhsValues[i])}</td>
+                            <td class="table-cell">${document.getElementById(`const_${i}_type`).innerHTML}</td>
+                            <td class="table-cell">${formatNumber(problemData.constraints[i].rhs)}</td>
+                            <td class="table-cell font-semibold ${statusColor}">${analysis.type}</td>
+                            <td class="table-cell font-bold">${formatNumber(analysis.value)}</td>
+                            <td class="table-cell">${isLP ? formatNumber(result.dualValues[i]) : 'N/A'}</td>
+                        </tr>
+                    `;
+                }).join('');
+
+
+                // Sensitivity Analysis for LP
+                if (isLP && result.objRanges.length > 0) {
+                    sensitivityContainerEl.classList.remove('hidden');
+                    objRangesBodyEl.innerHTML = result.objRanges.map((r, i) => `
+                        <tr>
+                            <td class="table-cell">C<sub>${i+1}</sub></td>
+                            <td class="table-cell">${formatNumber(r.current)}</td>
+                            <td class="table-cell">${formatNumber(r.lower)}</td>
+                            <td class="table-cell">${formatNumber(r.upper)}</td>
+                        </tr>
+                    `).join('');
+                    rhsRangesBodyEl.innerHTML = result.rhsRanges.map((r, i) => `
+                        <tr>
+                            <td class="table-cell">RHS ${i+1}</td>
+                            <td class="table-cell">${formatNumber(r.current)}</td>
+                            <td class="table-cell">${formatNumber(r.lower)}</td>
+                            <td class="table-cell">${formatNumber(r.upper)}</td>
+                        </tr>
+                    `).join('');
+                }
+
+            } else { // Not feasible (infeasible, unbounded, error)
+                statusResultEl.className = 'text-xl font-bold p-3 rounded-lg text-center bg-yellow-100 text-yellow-800';
+                 if(result.message) {
+                    displayError(result.message);
+                 }
+            }
+        }
+        
+        function resetForm() {
+            exampleSelector.value = 'none';
+            numVarsEl.value = 2;
+            numConstraintsEl.value = 2;
+            setupProblemGrid();
+            resultsCardEl.classList.add('hidden');
+            bigMInfoEl.classList.add('hidden');
+        }
+
+    </script>
+</body>
+</html>
+
