@@ -224,6 +224,10 @@
         const exampleSelector = document.getElementById('exampleSelector');
         const bigMInfoEl = document.getElementById('bigMInfo');
 
+        // --- NEW: Track current grid size ---
+        let currentNumVars = 0;
+        let currentNumConstraints = 0;
+
         const API_URL = 'http://localhost:5000/solve';
 
         const examples = {
@@ -248,11 +252,18 @@
         };
 
         // Event Listeners
-        setupBtn.addEventListener('click', () => setupProblemGrid());
+        // --- UPDATED: Pass 'true' to preserve values ---
+        setupBtn.addEventListener('click', () => setupProblemGrid(null, true));
         solveBtn.addEventListener('click', solveProblem);
         resetBtn.addEventListener('click', resetForm);
         exampleSelector.addEventListener('change', loadExample);
-        document.addEventListener('DOMContentLoaded', () => setupProblemGrid());
+        
+        // --- UPDATED: Set initial grid size on load ---
+        document.addEventListener('DOMContentLoaded', () => {
+            setupProblemGrid(null, false); // Initial setup with defaults
+            currentNumVars = parseInt(numVarsEl.value);
+            currentNumConstraints = parseInt(numConstraintsEl.value);
+        });
 
         function getInput(id, value = 0) {
             return `<input type="number" id="${id}" class="input-field w-20" value="${value}">`;
@@ -276,7 +287,45 @@
              return `<select id="${id}" class="input-field w-20">${optionsHTML}</select>`;
         }
         
-        function setupProblemGrid(data = null) {
+        // --- UPDATED: setupProblemGrid now accepts 'preserveValues' ---
+        function setupProblemGrid(data = null, preserveValues = false) {
+            
+            // 1. Store current values if preserveValues is true
+            const oldValues = {
+                objCoefs: [],
+                varTypes: [],
+                constraints: []
+            };
+            
+            // Only read values if we intend to preserve them and we're not loading data
+            if (preserveValues && !data && currentNumVars > 0 && currentNumConstraints > 0) {
+                try {
+                    for (let i = 0; i < currentNumVars; i++) {
+                        oldValues.objCoefs.push(parseFloat(document.getElementById(`obj_c${i}`).value) || 0);
+                        oldValues.varTypes.push(document.getElementById(`var_type_${i}`).value || 'continuous');
+                    }
+                    for (let i = 0; i < currentNumConstraints; i++) {
+                        const constraint = {
+                            coefs: [],
+                            type: document.getElementById(`const_${i}_type`).value || '<=',
+                            rhs: parseFloat(document.getElementById(`const_${i}_rhs`).value) || 0
+                        };
+                        for (let j = 0; j < currentNumVars; j++) {
+                            constraint.coefs.push(parseFloat(document.getElementById(`const_${i}_c${j}`).value) || 0);
+                        }
+                        oldValues.constraints.push(constraint);
+                    }
+                } catch (e) {
+                    console.warn("Could not preserve all old values:", e.message);
+                    // If reading fails (e.g., DOM not ready), just proceed with defaults
+                    preserveValues = false; 
+                }
+            } else {
+                // If not preserving, set preserveValues to false
+                preserveValues = false;
+            }
+
+            // 2. Get new dimensions
             const numVars = data ? data.numVars : parseInt(numVarsEl.value);
             const numConstraints = data ? data.numConstraints : parseInt(numConstraintsEl.value);
 
@@ -288,10 +337,17 @@
             numVarsEl.value = numVars;
             numConstraintsEl.value = numConstraints;
 
+            // 3. Build UI, using old values if available
+            
             // Objective Function
             let objHTML = 'Z = ';
             for (let i = 0; i < numVars; i++) {
-                const val = data ? data.objCoefs[i] : 0;
+                // Get the value:
+                // 1. From data if it exists
+                // 2. From oldValues if preserving
+                // 3. Default to 0
+                const val = data ? data.objCoefs[i] 
+                            : (preserveValues && oldValues.objCoefs[i] !== undefined ? oldValues.objCoefs[i] : 0);
                 objHTML += `<div class="flex items-center gap-1">${getInput(`obj_c${i}`, val)} <label class="font-medium">x<sub>${i+1}</sub></label> ${i < numVars - 1 ? '<span class="font-medium">+</span>' : ''}</div>`;
             }
             objectiveCoeffsEl.innerHTML = objHTML;
@@ -299,7 +355,12 @@
             // Variable Types
             let varTypesHTML = '';
              for (let i = 0; i < numVars; i++) {
-                const type = data ? data.varTypes[i] : 'continuous';
+                // Get the type:
+                // 1. From data if it exists
+                // 2. From oldValues if preserving
+                // 3. Default to 'continuous'
+                const type = data ? data.varTypes[i] 
+                             : (preserveValues && oldValues.varTypes[i] ? oldValues.varTypes[i] : 'continuous');
                 varTypesHTML += `<div class="flex flex-col items-center"><label class="font-medium text-sm">x<sub>${i+1}</sub></label>${getVarTypeSelect(`var_type_${i}`, type)}</div>`;
             }
             variableTypesEl.innerHTML = varTypesHTML;
@@ -308,38 +369,75 @@
             let constraintsHTML = '';
             for (let i = 0; i < numConstraints; i++) {
                 let constraintRow = `<div class="flex items-center gap-2 flex-wrap">`;
+                
+                // Get old constraint data if it exists
+                const oldConstraint = (preserveValues && oldValues.constraints[i]) ? oldValues.constraints[i] : null;
+
                 for (let j = 0; j < numVars; j++) {
-                    const val = data ? data.constraints[i].coefs[j] : 0;
+                    // Get the coefficient value:
+                    // 1. From data
+                    // 2. From oldValues (if old constraint and old coefficient exist)
+                    // 3. Default to 0
+                    const val = data ? data.constraints[i].coefs[j] 
+                                : (oldConstraint && oldConstraint.coefs[j] !== undefined ? oldConstraint.coefs[j] : 0);
                     constraintRow += `<div class="flex items-center gap-1">${getInput(`const_${i}_c${j}`, val)} <label class="font-medium">x<sub>${j+1}</sub></label> ${j < numVars - 1 ? '<span class="font-medium">+</span>' : ''}</div>`;
                 }
-                const type = data ? data.constraints[i].type : '<=';
-                const rhs = data ? data.constraints[i].rhs : 0;
+                
+                // Get constraint type:
+                // 1. From data
+                // 2. From oldValues
+                // 3. Default to '<='
+                const type = data ? data.constraints[i].type 
+                             : (oldConstraint ? oldConstraint.type : '<=');
+                             
+                // Get RHS value:
+                // 1. From data
+                // 2. From oldValues
+                // 3. Default to 0
+                const rhs = data ? data.constraints[i].rhs 
+                            : (oldConstraint ? oldConstraint.rhs : 0);
+                            
                 constraintRow += `${getConstTypeSelect(`const_${i}_type`, type)} ${getInput(`const_${i}_rhs`, rhs)}</div>`;
                 constraintsHTML += constraintRow;
             }
             constraintsEl.innerHTML = constraintsHTML;
             problemDefEl.classList.remove('hidden');
             
-            // Show Big M info if any variable is not continuous
-            const isMIP = data ? data.varTypes.some(t => t !== 'continuous') : false;
-            bigMInfoEl.classList.toggle('hidden', !isMIP);
-
-            // Add change listener to variable types to show/hide Big M info
+            // 4. Update the "current" counts
+            currentNumVars = numVars;
+            currentNumConstraints = numConstraints;
+            
+            // 5. Update Big M info and attach listeners
+            checkMIP(); 
             for (let i = 0; i < numVars; i++) {
                  document.getElementById(`var_type_${i}`).addEventListener('change', checkMIP);
             }
         }
         
+        // --- UPDATED: checkMIP is more robust ---
         function checkMIP() {
             const numVars = parseInt(numVarsEl.value);
-            const isMIP = Array.from({length: numVars}, (_, i) => document.getElementById(`var_type_${i}`).value).some(t => t !== 'continuous');
+            if (isNaN(numVars) || numVars <= 0) return; // Not ready yet
+            
+            let isMIP = false;
+            try {
+                 // Check if any var_type select exists and has a non-continuous value
+                 isMIP = Array.from({length: numVars}, (_, i) => {
+                     const el = document.getElementById(`var_type_${i}`);
+                     return el ? el.value : 'continuous';
+                 }).some(t => t !== 'continuous');
+            } catch (e) {
+                // DOM might not be ready, default to false
+                isMIP = false;
+            }
             bigMInfoEl.classList.toggle('hidden', !isMIP);
         }
 
+        // --- UPDATED: loadExample passes 'false' for preserveValues ---
         function loadExample() {
             const selected = exampleSelector.value;
             if (selected in examples) {
-                setupProblemGrid(examples[selected]);
+                setupProblemGrid(examples[selected], false);
             }
         }
 
@@ -489,16 +587,21 @@
             }
         }
         
+        // --- UPDATED: resetForm passes 'false' and resets counts ---
         function resetForm() {
             exampleSelector.value = 'none';
             numVarsEl.value = 2;
             numConstraintsEl.value = 2;
-            setupProblemGrid();
+            // Call setupProblemGrid without preserving values
+            setupProblemGrid(null, false);
             resultsCardEl.classList.add('hidden');
             bigMInfoEl.classList.add('hidden');
+            
+            // Explicitly update current counts after reset
+            currentNumVars = 2;
+            currentNumConstraints = 2;
         }
 
     </script>
 </body>
 </html>
-
